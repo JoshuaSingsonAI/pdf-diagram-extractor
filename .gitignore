@@ -1,0 +1,14 @@
+# Python Cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Local CSV Inputs and PDF downloads
+Template.csv
+*.pdf
+
+# Output directories created by the script (defaults to CSV base name)
+Template/
+*.png
+!README.md
