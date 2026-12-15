@@ -13,16 +13,13 @@ def sanitize_filename(filename):
     # Remove invalid characters for Windows filenames
     return re.sub(r'[\\/*?:"<>|]', "_", filename).strip()
 
-def run_tool(cmd, cwd=None, use_shell=False):
+def run_tool(cmd, cwd=None):
+    if not isinstance(cmd, list):
+        raise ValueError("cmd must be a list of arguments to avoid shell injection")
     try:
-        if isinstance(cmd, list):
-            cmd_str = " ".join(cmd)
-        else:
-            cmd_str = cmd
-            use_shell = True # String commands usually need shell for wildcards
-            
+        cmd_str = " ".join(cmd)
         print(f"    Running: {cmd_str}")
-        result = subprocess.run(cmd, cwd=cwd, shell=use_shell, capture_output=True, text=True)
+        result = subprocess.run(cmd, cwd=cwd, shell=False, capture_output=True, text=True)
         if result.returncode != 0:
             print(f"    Tool returned error (code {result.returncode}): {result.stderr}")
         return result
@@ -77,15 +74,15 @@ def process_row(name, url, tools, output_dir):
         print(f"    Converting to high-resolution PNG (1440p)...")
         # Upscale to 1440p width (2560) or height (1440)
         # Using -filter Lanczos for better quality during upscale
-        run_tool(f"{tools['mogrify']} -format png -filter Lanczos -resize 2560x1440 -quality 100 *.ppm", cwd=folder_path)
+        run_tool([tools["mogrify"], "-format", "png", "-filter", "Lanczos", "-resize", "2560x1440", "-quality", "100", *ppms], cwd=folder_path)
         
         diagram_png = diagram_ppm.replace(".ppm", ".png")
         if os.path.exists(os.path.join(folder_path, diagram_png)):
             shutil.copy(os.path.join(folder_path, diagram_png), os.path.join(folder_path, "temp_diagram.png"))
             print(f"    Saved diagram.")
-    else:
+    elif ppms:
         print("    Could not find enough images to identify a diagram. Converting all to 1440p...")
-        run_tool(f"{tools['mogrify']} -format png -filter Lanczos -resize 2560x1440 -quality 100 *.ppm", cwd=folder_path)
+        run_tool([tools["mogrify"], "-format", "png", "-filter", "Lanczos", "-resize", "2560x1440", "-quality", "100", *ppms], cwd=folder_path)
 
     # b. Cleanup - Keeping ONLY the diagram
     print(f"    Performing cleanup (keeping only the diagram)...")
@@ -105,7 +102,7 @@ def process_row(name, url, tools, output_dir):
                 shutil.rmtree(item_path)
             else:
                 os.remove(item_path)
-        except:
+        except OSError:
             pass
 
     if saved:
