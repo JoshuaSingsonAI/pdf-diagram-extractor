@@ -60,6 +60,20 @@ sudo apt-get install poppler-utils imagemagick
         python3 process.py
         ```
 
+### CLI Options
+
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--csv` | `Template.csv` | Path to the input CSV file. |
+| `--output` | CSV stem (e.g. `Template`) | Directory where SKU subfolders and diagrams are saved. |
+| `--resolution` | `2560x1440` | Target `WIDTHxHEIGHT` resolution passed to ImageMagick `mogrify -resize`. |
+| `--keep-temp` | `False` | Keep downloaded `source.pdf` and intermediate extracted files after processing. |
+
+Example with custom options:
+```bash
+python process.py --csv my_skus.csv --output extracted_diagrams --resolution 1920x1080 --keep-temp
+```
+
 ---
 
 ## 📁 Code Structure
