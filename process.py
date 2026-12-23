@@ -70,9 +70,26 @@ def convert_ppms_to_png(mogrify_cmd, ppms, resolution, cwd):
         cwd=cwd,
     )
 
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }
+)
+
+
 def sanitize_filename(filename):
+    """Sanitize a string into a safe filename across Windows and POSIX systems."""
     # Remove invalid characters for Windows filenames
-    return re.sub(r'[\\/*?:"<>|]', "_", filename).strip()
+    sanitized = re.sub(r'[\\/*?:"<>|]', "_", filename).strip()
+    stem = sanitized.split(".", 1)[0].rstrip(" .").upper()
+    if stem in _WINDOWS_RESERVED_NAMES:
+        sanitized = f"_{sanitized}"
+    return sanitized
 
 def run_tool(cmd, cwd=None):
     if not isinstance(cmd, list):

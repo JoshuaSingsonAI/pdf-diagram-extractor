@@ -167,3 +167,67 @@ def test_process_row_keep_temp_preserves_intermediate_files(tmp_path):
     assert "img-001.ppm" in remaining
     assert "img-001.png" in remaining
     assert "temp_diagram.png" not in remaining
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("foo/bar", "foo_bar"),
+        ("foo\\bar\\baz", "foo_bar_baz"),
+        ("/leading/and/trailing/", "_leading_and_trailing_"),
+        ("mixed/slash\\and:colon", "mixed_slash_and_colon"),
+        ('bad*chars?"<>|here', "bad_chars_____here"),
+        ("  SKU / 001  ", "SKU _ 001"),
+    ],
+)
+def test_sanitize_filename_slashes_and_invalid_chars(raw, expected):
+    assert process.sanitize_filename(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("café_résumé", "café_résumé"),
+        ("日本語テスト", "日本語テスト"),
+        ("naïve/модель—01", "naïve_модель—01"),
+        ("SKU_São_Paulo_Ω42", "SKU_São_Paulo_Ω42"),
+    ],
+)
+def test_sanitize_filename_preserves_unicode(raw, expected):
+    assert process.sanitize_filename(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "reserved",
+    [
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        "COM1",
+        "COM5",
+        "COM9",
+        "LPT1",
+        "LPT4",
+        "LPT9",
+        "con",
+        "Nul",
+        "lpt3",
+        "con.txt",
+        "AUX.pdf",
+        "  com1  ",
+    ],
+)
+def test_sanitize_filename_neutralizes_windows_reserved_names(reserved, tmp_path):
+    sanitized = process.sanitize_filename(reserved)
+    assert sanitized.startswith("_")
+    stem = sanitized.split(".", 1)[0].rstrip(" .").upper()
+    assert stem not in process._WINDOWS_RESERVED_NAMES
+    target = tmp_path / f"{sanitized}.png"
+    target.write_bytes(b"ok")
+    assert target.is_file()
+
+
+@pytest.mark.parametrize("name", ["COM0", "COM10", "LPT0", "LPT10", "CONSOLE", "CON_1", "NUL2"])
+def test_sanitize_filename_allows_non_reserved_lookalikes(name):
+    assert process.sanitize_filename(name) == name
