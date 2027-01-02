@@ -231,3 +231,133 @@ def test_sanitize_filename_neutralizes_windows_reserved_names(reserved, tmp_path
 @pytest.mark.parametrize("name", ["COM0", "COM10", "LPT0", "LPT10", "CONSOLE", "CON_1", "NUL2"])
 def test_sanitize_filename_allows_non_reserved_lookalikes(name):
     assert process.sanitize_filename(name) == name
+
+
+def test_run_tool_calls_subprocess_with_shell_false_and_list_args(tmp_path):
+    completed = MagicMock(returncode=0, stderr="")
+    cmd = ["pdfimages", "source.pdf", "img"]
+
+    with patch("process.subprocess.run", return_value=completed) as mock_run:
+        result = process.run_tool(cmd, cwd=str(tmp_path))
+
+    assert result is completed
+    mock_run.assert_called_once_with(
+        cmd,
+        cwd=str(tmp_path),
+        shell=False,
+        capture_output=True,
+        text=True,
+    )
+    assert isinstance(mock_run.call_args.args[0], list)
+    assert mock_run.call_args.kwargs["shell"] is False
+
+
+@pytest.mark.parametrize(
+    "bad_cmd",
+    [
+        "pdfimages source.pdf img",
+        ("pdfimages", "source.pdf", "img"),
+        {"cmd": "pdfimages"},
+        None,
+    ],
+)
+def test_run_tool_rejects_non_list_cmd(bad_cmd):
+    with patch("process.subprocess.run") as mock_run:
+        with pytest.raises(ValueError, match="list"):
+            process.run_tool(bad_cmd)
+    mock_run.assert_not_called()
+
+
+def test_run_tool_preserves_shell_metacharacters_as_literal_args(tmp_path):
+    completed = MagicMock(returncode=0, stderr="")
+    cmd = [
+        "mogrify",
+        "-resize",
+        "2560x1440",
+        "file; rm -rf /.ppm",
+        "$(whoami)&|echo.ppm",
+    ]
+
+    with patch("process.subprocess.run", return_value=completed) as mock_run:
+        process.run_tool(cmd, cwd=str(tmp_path))
+
+    passed_cmd = mock_run.call_args.args[0]
+    assert isinstance(passed_cmd, list)
+    assert passed_cmd == cmd
+    assert mock_run.call_args.kwargs["shell"] is False
+
+
+def test_run_tool_handles_subprocess_error_and_nonzero_exit(tmp_path):
+    with patch("process.subprocess.run", side_effect=FileNotFoundError("missing")) as mock_run:
+        assert process.run_tool(["missing-bin"], cwd=str(tmp_path)) is None
+    assert mock_run.call_args.kwargs["shell"] is False
+
+    failed = MagicMock(returncode=2, stderr="bad input")
+    with patch("process.subprocess.run", return_value=failed) as mock_run:
+        result = process.run_tool(["pdfimages", "source.pdf", "img"], cwd=str(tmp_path))
+    assert result is failed
+    assert mock_run.call_args.kwargs["shell"] is False
+
+
+def test_convert_ppms_to_png_passes_arg_list_with_shell_false(tmp_path):
+    completed = MagicMock(returncode=0, stderr="")
+    ppms = ["img-000.ppm", "img 001;echo.ppm"]
+
+    with patch("process.subprocess.run", return_value=completed) as mock_run:
+        result = process.convert_ppms_to_png("mogrify", ppms, "2560x1440", cwd=str(tmp_path))
+
+    assert result is completed
+    expected_cmd = [
+        "mogrify",
+        "-format",
+        "png",
+        "-filter",
+        "Lanczos",
+        "-resize",
+        "2560x1440",
+        "-quality",
+        "100",
+        "img-000.ppm",
+        "img 001;echo.ppm",
+    ]
+    mock_run.assert_called_once_with(
+        expected_cmd,
+        cwd=str(tmp_path),
+        shell=False,
+        capture_output=True,
+        text=True,
+    )
+    assert isinstance(mock_run.call_args.args[0], list)
+    assert mock_run.call_args.kwargs["shell"] is False
+
+
+def test_process_row_invokes_subprocess_run_with_shell_false_and_list_args(tmp_path):
+    tools = {"pdfimages": "pdfimages", "mogrify": "mogrify"}
+
+    def fake_subprocess_run(cmd, cwd=None, shell=True, capture_output=False, text=False):
+        cwd_path = Path(cwd)
+        if cmd[0] == "pdfimages":
+            (cwd_path / "img-000.ppm").write_bytes(b"ppm0")
+            (cwd_path / "img-001.ppm").write_bytes(b"ppm1")
+        elif cmd[0] == "mogrify":
+            for arg in cmd[1:]:
+                if arg.endswith(".ppm"):
+                    (cwd_path / arg.replace(".ppm", ".png")).write_bytes(b"png")
+        return MagicMock(returncode=0, stderr="")
+
+    with patch("process.requests.get", return_value=_FakeResponse()), patch(
+        "process.subprocess.run", side_effect=fake_subprocess_run
+    ) as mock_run:
+        process.process_row(
+            "SKU; echo pwned & dir",
+            "https://example.com/spec.pdf",
+            tools,
+            str(tmp_path),
+        )
+
+    assert mock_run.call_count == 2
+    for call in mock_run.call_args_list:
+        assert isinstance(call.args[0], list)
+        assert call.kwargs["shell"] is False
+    assert mock_run.call_args_list[0].args[0] == ["pdfimages", "source.pdf", "img"]
+    assert mock_run.call_args_list[1].args[0][0] == "mogrify"
